@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><meta name="v2-build" content="2026.12.13-1"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><meta name="v2-build" content="2026.12.14-1"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Periodic Table &middot; Acannability&rsquo;s Cannabis Periodic Table of Molecules&trade;</title>
 <style>
 :root {
@@ -2579,7 +2579,7 @@ body.is-mobile-view .panel.panel-condensed .panel-sym{font-size:1.05rem}
       <div style="font-family:Georgia,serif;font-size:.95rem;color:var(--accent);letter-spacing:.06em">Acannability<sup style="font-size:.5rem;font-family:system-ui,sans-serif">™</sup> © 2026</div>
       <div style="font-size:.58rem;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-top:2px">Acannability&rsquo;s Cannabis Periodic Table of Molecules&trade;</div>
       <!-- RELEASE-01 (owner-approved 2026-10-26): unique identifier of each approved release; see V4 Build/Release_Records. Guard 47. -->
-      <div id="buildId" style="font-size:.55rem;letter-spacing:.04em;color:var(--mute);margin-top:6px;opacity:.8">Build 2026.12.13-1</div>
+      <div id="buildId" style="font-size:.55rem;letter-spacing:.04em;color:var(--mute);margin-top:6px;opacity:.8">Build 2026.12.14-1</div>
     </div>
     <div style="flex:1;min-width:280px;max-width:700px;font-size:.62rem;color:var(--mute);line-height:1.6">
       <strong style="color:var(--dim);font-size:.62rem;letter-spacing:.06em;text-transform:uppercase">Disclaimer</strong><br>
@@ -2848,7 +2848,7 @@ body.is-mobile-view .demo-ribbon{bottom:calc(64px + env(safe-area-inset-bottom))
    interaction, not a redesign of the results screen. */
 .gx-sec-label{font-size:.62rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
   color:var(--dim,#777);margin:16px 0 6px;padding-bottom:3px;border-bottom:1px solid var(--border,#e2e2dc)}
-.gx-sl-safety{color:var(--accent2,#8B6914)}
+.gx-sl-safety{color:#7A5C10}   /* AIQA-04 #35: was var(--accent2) #C4930E, 2.46:1 on --bg; now 5.49:1 */
 .gx-sl-meds{color:var(--accent2,#8B6914)}
 .gx-sec-wrap{margin-top:12px}
 .gx-secblock{border:1px solid var(--border,#e2e2dc);border-radius:12px;padding:11px 13px;margin-top:9px;
@@ -14510,7 +14510,7 @@ var ROUTE_KEYS=['inhalation_vapor','inhalation_smoked','oral','sublingual','topi
     // names both outputs: the molecule list and the medication check.
     stage('<h2 class="gx-q">Who’s using The Periodic Table today?</h2>'+
     '<p class="gx-purpose">Answer a few short questions and you&rsquo;ll see <strong>the molecules published '+
-    'research has linked to your health topic</strong> &mdash; checked against any medications you take. '+
+    'research has linked to your health topic</strong> &mdash; screened for known interactions with medications you enter. '+
     'You can print it or take it to a dispensary.</p>'+
     '<p class="gx-hint">Tap the one that fits you.</p>'+
     optBtn("V4GX.persona('cust')",'🌱','I’m a Consumer','Help me find what fits — guide me')+
@@ -14975,9 +14975,9 @@ var ROUTE_KEYS=['inhalation_vapor','inhalation_smoked','oral','sublingual','topi
       '<div style="font-weight:700;color:var(--accent);font-size:.95rem;margin-bottom:4px">🔬 Help advance cannabis research <span style="font-weight:400;color:var(--dim)">(optional)</span></div>'+
       '<p class="gx-hint" style="margin:0 0 10px">Share a few <b>anonymous, non-identifying</b> details — no personal or health information, never linked to you.</p>'+
       '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">'+
-        '<select id="rgAge" style="'+selCss+'"><option value="">Age group</option><option value="21-29">21–29</option><option value="30-39">30–39</option><option value="40-49">40–49</option><option value="50-59">50–59</option><option value="60-69">60–69</option><option value="70+">70+</option></select>'+
-        '<select id="rgSex" style="'+selCss+'"><option value="">Sex</option><option value="female">Female</option><option value="male">Male</option><option value="intersex">Intersex / Other</option><option value="na">Prefer not to say</option></select>'+
-        '<select id="rgState" style="'+selCss+'"><option value="">State</option></select>'+
+        '<select id="rgAge" aria-label="Age group (optional)" style="'+selCss+'"><option value="">Age group</option><option value="21-29">21–29</option><option value="30-39">30–39</option><option value="40-49">40–49</option><option value="50-59">50–59</option><option value="60-69">60–69</option><option value="70+">70+</option></select>'+
+        '<select id="rgSex" aria-label="Sex (optional)" style="'+selCss+'"><option value="">Sex</option><option value="female">Female</option><option value="male">Male</option><option value="intersex">Intersex / Other</option><option value="na">Prefer not to say</option></select>'+
+        '<select id="rgState" aria-label="State (optional)" style="'+selCss+'"><option value="">State</option></select>'+
         '<input id="rgCity" type="text" maxlength="40" autocomplete="off" placeholder="City (optional)" aria-label="City" style="'+selCss+';min-width:140px">'+
       '</div>'+
       '<button class="gx-cta" onclick="V4GX.rdShare()">Share anonymously</button>'+
@@ -15247,16 +15247,24 @@ var ROUTE_KEYS=['inhalation_vapor','inhalation_smoked','oral','sublingual','topi
     if(st.expressed&&(_needSafety||_needMeds)){
       var _both=_needSafety&&_needMeds;
       var _what=_both?'two checks were not run':'one check has still not been run';
+      // AIQA-04 (#39, owner-approved 13 Nov 2026): say what each check does. The safety check adds published
+      // cautions and never changes which molecules are listed or how they are ranked; the medication check screens
+      // entered medicines for KNOWN interactions and cannot show that using cannabis is safe. Neither is a clearance.
+      // Rebuilt on 2026.12.13-1 (14 Dec 2026): TERM-02 names the product "The Periodic Table" in the sentence below.
+      var _sfW='The <strong>safety check</strong> asks about situations such as pregnancy, a heart condition or a history of psychosis, and adds published cautions that apply to them. It does not change which molecules are listed or how they are ranked.';
+      var _mdW='The <strong>medication check</strong> screens the medicines you enter for known interactions in The Periodic Table&rsquo;s records, with each other and with cannabis molecules. Finding no interaction does not mean that using cannabis is safe for you.';
       var _why=_both
-        ? 'Your <strong>safety factors</strong> &mdash; such as pregnancy, a heart condition, or a history of psychosis &mdash; and your <strong>medications</strong> have not been checked against these molecules.'
+        ? _sfW+' '+_mdW+' Neither check replaces advice from your pharmacist or prescriber.'
         : (_needSafety
-            ? 'Your <strong>safety factors</strong> &mdash; such as pregnancy, a heart condition, or a history of psychosis &mdash; have not been checked against these molecules.'
-            : 'Your <strong>medications</strong> have not been checked against these molecules.');
+            ? _sfW+' It does not replace advice from your pharmacist or prescriber.'
+            : _mdW+' It does not replace advice from your pharmacist or prescriber.');
+      // AIQA-04-F1 (owner-approved 13 Nov 2026): the buttons get their own block so they never share the last text
+      // line (an inline-block button on that line enlarged it and left a gap above the final words).
       expressNote='<div class="gx-express-note">You chose the quick route, so <strong>'+_what+'</strong>. '+_why+
-        ' These factors may identify important cautions or potential interactions. '+
+        '<div class="gx-express-actions">'+
         (_needSafety?'<button class="gx-express-run" onclick="V4GX.toSafety()">Run the safety check</button> ':'')+
         (_needMeds?'<button class="gx-express-run" onclick="V4GX.toMeds()">Run the medication check</button>':'')+
-        '</div>';
+        '</div></div>';
     }
     // ── UX-109: the condition's own cautions belong on THIS screen ────────────────────
     // Until now a documented safety finding was shown on the Periodic Table's condition banner and

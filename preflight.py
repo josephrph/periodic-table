@@ -4211,6 +4211,98 @@ def check_aiqa03r3_x2(src, data):
     note('AIQA-03r2-X2: legacy (no-flex-gap) exclusion note keeps 6px below the toggle (Plain language) and below the molecule table (Research Detail)')
 
 
+def _wcag_ratio(fg, bg):
+    def lum(h):
+        h = h.lstrip('#')
+        v = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    a, b = lum(fg), lum(bg)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+def check_aiqa04(src, data):
+    """AIQA-04 Group A (owner authorisation 13 Nov 2026). #39: the quick-route note must describe what each check does
+    (safety = published cautions, no change to selection or ranking; medication = known-interaction screen, not proof of
+    safety; neither replaces professional advice) and must not claim safety factors are checked against molecules.
+    #35: accessible names on the three research opt-in selects; the SAFETY CAUTIONS label meets WCAG AA (4.5:1) on every
+    background the theme defines."""
+    name = 'AIQA-04 wording and accessibility'
+    try:
+        rec = js_literal(src, 'function scRec(){', '{')
+    except ValueError:
+        fail(name, 'scRec is missing (zero-match tripwire)')
+        return
+    SF = ("var _sfW='The <strong>safety check</strong> asks about situations such as pregnancy, a heart condition or a history "
+          "of psychosis, and adds published cautions that apply to them. It does not change which molecules are listed or how "
+          "they are ranked.';")
+    MD = ("var _mdW='The <strong>medication check</strong> screens the medicines you enter for known interactions in The "
+          "Periodic Table&rsquo;s records, with each other and with cannabis molecules. Finding no interaction does not mean that using "
+          "cannabis is safe for you.';")
+    for lit, label in [(SF, 'safety-check sentence'), (MD, 'medication-check sentence'),
+                       ("? _sfW+' '+_mdW+' Neither check replaces advice from your pharmacist or prescriber.'", 'both-pending variant'),
+                       ("? _sfW+' It does not replace advice from your pharmacist or prescriber.'", 'safety-pending variant'),
+                       (": _mdW+' It does not replace advice from your pharmacist or prescriber.');", 'medication-pending variant'),
+                       ('onclick="V4GX.toSafety()">Run the safety check</button>', 'Run the safety check button'),
+                       ('onclick="V4GX.toMeds()">Run the medication check</button>', 'Run the medication check button')]:
+        if rec.count(lit) != 1:
+            fail(name, '#39: Screen 8 must carry the approved %s exactly once' % label)
+    for old in ('have not been checked against these molecules', 'These factors may identify important cautions',
+                'checked against any medications you take'):
+        if old in src:
+            fail(name, '#39: retired wording still present: %s' % old)
+    if src.count("&mdash; screened for known interactions with medications you enter. '+") != 1:
+        fail(name, '#39: the opening purpose line must use the approved medication-screening wording')
+    if 'you chose the quick route, so' not in src or 'were\':\'was\')+\' not run. These may identify important cautions or interactions.' not in src:
+        fail(name, '#39: the Full Report "Not checked" quick-route line must stay unchanged')
+    for sid, lab in (('rgAge', 'Age group (optional)'), ('rgSex', 'Sex (optional)'), ('rgState', 'State (optional)')):
+        if src.count('<select id="%s" aria-label="%s" ' % (sid, lab)) != 1 or src.count('id="%s"' % sid) != 1:
+            fail(name, '#35: %s must have the accessible name "%s"' % (sid, lab))
+    rules = re.findall(r'\.gx-sl-safety\{color:([^;}]+)\}', src)
+    if rules != ['#7A5C10']:
+        fail(name, '#35: .gx-sl-safety must be one rule with color #7A5C10 (found %r)' % rules)
+    root = re.search(r':root\s*\{[^}]*--bg:(#[0-9A-Fa-f]{6});\s*--surface:(#[0-9A-Fa-f]{6});\s*--surface2:(#[0-9A-Fa-f]{6})', src)
+    if not root:
+        fail(name, '#35: theme background tokens not found (zero-match tripwire)')
+    else:
+        for bg in root.groups() + ('#FFFFFF',):
+            r = _wcag_ratio('#7A5C10', bg)
+            if r < 4.5:
+                fail(name, '#35: SAFETY CAUTIONS label contrast %.2f:1 on %s is below 4.5:1' % (r, bg))
+    if re.search(r'prefers-color-scheme\s*:\s*dark|data-theme', src):
+        fail(name, '#35: a second colour theme now exists; re-verify the SAFETY CAUTIONS contrast in it')
+    note('AIQA-04: quick-route note describes the safety and medication checks without implying clearance; '
+         'research opt-in fields named; SAFETY CAUTIONS label 5.49:1 on --bg')
+
+
+def check_aiqa04_f1(src, data):
+    """AIQA-04-F1 (owner authorisation 13 Nov 2026): the quick-route "Run the … check" buttons sit in their own block
+    (gx-express-actions) after the warning text, so they never share the last text line."""
+    name = 'AIQA-04-F1 quick-route button layout'
+    try:
+        rec = js_literal(src, 'function scRec(){', '{')
+    except ValueError:
+        fail(name, 'scRec is missing (zero-match tripwire)')
+        return
+    a = rec.find("expressNote='<div class=\"gx-express-note\">")
+    b = rec.find("'</div></div>';", a)
+    if a < 0 or b < 0:
+        fail(name, 'the quick-route note markup was not found (zero-match tripwire)')
+        return
+    seg = rec[a:b]
+    w = seg.find("'<div class=\"gx-express-actions\">'+")
+    if w < 0 or seg.count('gx-express-actions') != 1:
+        fail(name, 'the buttons must be wrapped in exactly one gx-express-actions block')
+        return
+    if seg.find('<button') < w or seg.count('<button') != 2:
+        fail(name, 'both quick-route buttons must sit inside gx-express-actions, after the warning text')
+    css = '\n'.join(re.findall(r'<style[^>]*>(.*?)</style>', src, re.S))
+    for sel, body in re.findall(r'([^{}]*gx-express-actions[^{}]*)\{([^}]*)\}', css):
+        if re.search(r'display\s*:\s*(inline|contents|none)', body):
+            fail(name, 'gx-express-actions must stay a block (found: %s{%s})' % (sel.strip(), body.strip()))
+    note('AIQA-04-F1: quick-route buttons in their own block below the warning text')
+
+
 def check_aiqa02(src, data):
     """AIQA-02 (owner authorisation 2026-11-08): one THC exclusion, one set of safety cautions, honest
     medication messaging and no published credentials.
@@ -4711,6 +4803,8 @@ def main():
     check_aiqa03r(src, data)
     check_aiqa03r2(src, data)
     check_aiqa03r3_x2(src, data)
+    check_aiqa04(src, data)
+    check_aiqa04_f1(src, data)
     check_molecule_profile_terms(src, data)
     check_medication_identity(src, data)
     check_evidence_attribution(data)
