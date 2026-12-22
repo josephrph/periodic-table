@@ -24,6 +24,7 @@ Add a check whenever a content or data bug gets past review. That is the whole p
 this file is the project's memory of its own mistakes.
 """
 import hashlib
+import html
 import html.entities
 import json
 import xml.etree.ElementTree as ET
@@ -4062,8 +4063,10 @@ def check_aiqa03(src, data):
 
 
 def check_citation_consistency(src):
-    """AIQA-03 I5 — REPORT-ONLY. The same PMID cited with different authors or volume in different records. Never fails;
-    known, owner-acknowledged items live in AIQA03_citation_exceptions.tsv (PMID <tab> reason)."""
+    """AIQA-03 I5 / #27 Part C — BLOCKING since build 2026.12.22-2. The same PMID cited with different authors or
+    volume in different records now fails the build. It was report-only until the #27 corrections landed; a blocking
+    guard before them would have failed on existing data (sequencing constraint, 12 Nov inventory item 4).
+    The only escape hatch is AIQA03_citation_exceptions.tsv (PMID <tab> reason), one line per owner decision."""
     exc = {}
     path = os.path.join(HERE, 'AIQA03_citation_exceptions.tsv')
     if os.path.exists(path):
@@ -4071,14 +4074,22 @@ def check_citation_consistency(src):
             if line.strip() and not line.startswith('#'):
                 k, _, why = line.rstrip('\n').partition('\t')
                 exc[k.strip()] = why.strip()
+    def _lead(a):
+        return re.split(r'[ ,]', (a or '').strip())[0].lower().rstrip('.')
+
     seen = {}
     for m in re.finditer(r"authors:'([^']*)'[^{}]*?vol:'([^']*)'[^{}]*?pmid:'(\d+)'", src):
-        seen.setdefault(m.group(3), set()).add((m.group(1), m.group(2)))
+        seen.setdefault(m.group(3), set()).add((_lead(m.group(1)), m.group(2)))
     multi = sorted(k for k, v in seen.items() if len(v) > 1 and k not in exc)
     known = sorted(k for k in exc if k in seen)
-    note('citation consistency (report-only): %d PMIDs with authors+volume; %d cited with differing metadata%s; %d known exception(s): %s'
-         % (len(seen), len(multi), (' (' + ', '.join(multi[:12]) + ('…' if len(multi) > 12 else '') + ')') if multi else '',
-            len(known), ', '.join('%s — %s' % (k, exc[k]) for k in known) or 'none'))
+    if multi:
+        fail('citation metadata (#27)',
+             '%d PMID(s) cited with differing metadata in different records: %s — reconcile them to the PubMed form, '
+             'or record an owner decision in AIQA03_citation_exceptions.tsv'
+             % (len(multi), ', '.join(multi[:12]) + ('…' if len(multi) > 12 else '')))
+    note('citation consistency (BLOCKING): %d PMIDs with authors+volume; %d cited with differing metadata; %d known exception(s): %s'
+         % (len(seen), len(multi), len(known),
+            ', '.join('%s — %s' % (k, exc[k]) for k in known) or 'none'))
 
 
 def check_aiqa03r(src, data):
@@ -4835,6 +4846,141 @@ def _citing_records(src, pmid):
     return hits[:6]
 
 
+def _citation_records(src):
+    """Every citation object carrying both a single PMID and a vol field."""
+    out = []
+    for m in re.finditer(r"pmid\s*:\s*'([^']*)'", src):
+        a = src.rfind('{', 0, m.start())
+        b = src.find('}', m.end())
+        if a < 0 or b < 0:
+            continue
+        seg = src[a:b + 1]
+        vm = re.search(r"vol\s*:\s*'((?:[^'\\]|\\.)*)'", seg)
+        if not vm:
+            continue
+        ids = [t.strip() for t in re.split(r'[,;]', m.group(1))]
+        ids = [t for t in ids if re.fullmatch(r'\d{5,8}', t)]
+        if len(ids) != 1:
+            continue
+        def f(name):
+            fm = re.search(r"(?:%s)\s*:\s*'((?:[^'\\]|\\.)*)'" % name, seg)
+            return fm.group(1).replace("\\'", "'") if fm else ''
+        out.append(dict(pmid=ids[0], vol=vm.group(1), title=f('title'), authors=f('authors'),
+                        line=src.count('\n', 0, a) + 1))
+    return out
+
+
+def _same_locator(have, want):
+    """Same place, allowing only style: abbreviated vs expanded end page, empty (), a Pt qualifier,
+    a bare DOI locator. 1306-16 and 1306-1316 are the same pages, not a correction."""
+    def expand(pr):
+        m = re.fullmatch(r'(\d+)\s*-\s*(\d+)', (pr or '').strip())
+        if not m:
+            return pr
+        a, b = m.group(1), m.group(2)
+        return '%s-%s' % (a, a[:len(a) - len(b)] + b) if len(b) < len(a) else pr
+
+    def canon(x):
+        x = (x or '').strip().lstrip(':')
+        x = re.sub(r'\(\s*\)', '', x)
+        x = re.sub(r'\(Pt\s+[^)]*\)', '', x, flags=re.I)
+        if ':' in x:
+            head, tail = x.split(':', 1)
+            x = head + ':' + expand(tail)
+        return re.sub(r'\s+', '', x)
+    return canon(have) == canon(want)
+
+
+def check_citation_metadata_online(src, data, online=False):
+    """#27 Part C, online half — BLOCKING. Every citation's volume/pages must match PubMed, and the
+    PMID must point at the study the record describes. Incomplete NCBI coverage fails: a clean result
+    from a partial check would be worse than no check."""
+    name = 'citation metadata vs PubMed (#27)'
+    recs = _citation_records(src)
+    if not recs:
+        fail(name, 'no citation records with a volume field were found - the check cannot have run')
+        return
+    exc = {}
+    path = os.path.join(HERE, 'AIQA03_citation_exceptions.tsv')
+    if os.path.exists(path):
+        for line in open(path, encoding='utf-8'):
+            if line.strip() and not line.startswith('#'):
+                k, _, why = line.rstrip('\n').partition('\t')
+                exc[k.strip()] = why.strip()
+    if not online:
+        note('citation metadata: PubMed comparison NOT RUN (needs --online); %d records in scope' % len(recs))
+        return
+
+    pmids = sorted({r['pmid'] for r in recs})
+    meta, seen = {}, set()
+    for i in range(0, len(pmids), 150):
+        batch = pmids[i:i + 150]
+        url = ('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi'
+               '?db=pubmed&retmode=xml&id=' + ','.join(batch))
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r:
+                root = ET.parse(r).getroot()
+        except Exception as exc_:
+            fail(name, 'NCBI metadata check INCOMPLETE after %d of %d PMIDs (%s) - no clean result is '
+                       'reported from a partial check' % (len(seen), len(pmids), exc_))
+            return
+        for art in root.findall('.//PubmedArticle') + root.findall('.//PubmedBookArticle'):
+            p = (art.findtext('.//MedlineCitation/PMID') or art.findtext('.//BookDocument/PMID') or '').strip()
+            if not p:
+                continue
+            seen.add(p)
+            el = art.find('.//ArticleTitle')
+            if el is None:
+                el = art.find('.//BookTitle')
+            vol = art.findtext('.//JournalIssue/Volume') or ''
+            iss = art.findtext('.//JournalIssue/Issue') or ''
+            pg = art.findtext('.//Pagination/MedlinePgn') or next(
+                (e.text for e in art.findall('.//ELocationID')
+                 if e.get('EIdType') in ('pii', 'doi')), '') or ''
+            meta[p] = dict(
+                locator=(vol + (('(%s)' % iss) if iss else '') + ((':' + pg) if pg else '')),
+                title=re.sub(r'\s+', ' ', ''.join(el.itertext())).strip() if el is not None else '',
+                authors=[((a.findtext('LastName') or a.findtext('CollectiveName') or '').strip())
+                         for a in art.findall('.//AuthorList/Author')])
+    gap = [p for p in pmids if p not in seen]
+    if gap:
+        fail(name, 'metadata check INCOMPLETE: %d of %d PMIDs returned no record from NCBI (%s) - no clean '
+                   'result is reported from a partial check' % (len(gap), len(pmids), gap[:12]))
+        return
+
+    def dec(x):
+        return html.unescape((x or '').replace("\\'", "'"))
+
+    def words(x):
+        return set(re.findall(r'[a-z]{4,}', dec(x).lower()))
+
+    bad, wrong_study = [], []
+    for r in recs:
+        if r['pmid'] in exc:
+            continue
+        m = meta[r['pmid']]
+        wh, ww = words(r['title']), words(m['title'])
+        overlap = (len(wh & ww) / max(1, min(len(wh), len(ww)))) if (wh and ww) else -1.0
+        surname = re.split(r'[ ,]', dec(r['authors']).strip())[0].lower()
+        author_ok = bool(surname) and any(surname == (a.split(' ')[0] or '').lower() for a in m['authors'])
+        if overlap < 0.34 and not author_ok:
+            wrong_study.append('%s (line %d)' % (r['pmid'], r['line']))
+        elif m['locator'] and not _same_locator(r['vol'], m['locator']):
+            bad.append('%s: %r vs PubMed %r (line %d)' % (r['pmid'], r['vol'], m['locator'], r['line']))
+    if wrong_study:
+        fail(name, 'PMID(s) that do not point at the study the record describes - for pharmacist review, '
+                   'NOT a clerical correction: %s' % '; '.join(wrong_study[:8]))
+    if bad:
+        fail(name, '%d citation(s) whose volume/pages differ from PubMed: %s'
+             % (len(bad), '; '.join(bad[:8]) + ('…' if len(bad) > 8 else '')))
+    if wrong_study or bad:
+        note('citation metadata: %d record(s) did NOT match - no clean result is reported alongside a failure'
+             % (len(wrong_study) + len(bad)))
+        return
+    note('citation metadata: all %d records across %d PMIDs match PubMed (%d owner exception(s) skipped)'
+         % (len(recs), len(pmids), len([p for p in exc if p in pmids])))
+
+
 def check_retractions(src, data, online=False):
     """AIQA #46 Phase 1 (owner 22 Dec 2026): screen every cited PMID for retractions, expressions of
     concern and published corrections, each reported as its own category.
@@ -5227,6 +5373,7 @@ def main():
     check_h04c(src, data)
     check_faq39(src, data)
     check_retractions(src, data, online)
+    check_citation_metadata_online(src, data, online)
     check_molecule_profile_terms(src, data)
     check_medication_identity(src, data)
     check_evidence_attribution(data)
