@@ -4243,10 +4243,15 @@ def check_aiqa04(src, data):
                        ("? _sfW+' '+_mdW+' Neither check replaces advice from your pharmacist or prescriber.'", 'both-pending variant'),
                        ("? _sfW+' It does not replace advice from your pharmacist or prescriber.'", 'safety-pending variant'),
                        (": _mdW+' It does not replace advice from your pharmacist or prescriber.');", 'medication-pending variant'),
-                       ('onclick="V4GX.toSafety()">Run the safety check</button>', 'Run the safety check button'),
                        ('onclick="V4GX.toMeds()">Run the medication check</button>', 'Run the medication check button')]:
         if rec.count(lit) != 1:
             fail(name, '#39: Screen 8 must carry the approved %s exactly once' % label)
+    # H04 (2026.12.21-3): the full-route skip disclosure adds a second approved "Run the safety check" button, so this
+    # one is counted inside the quick-route note, which is what #39 is about.
+    _qa = rec.find("expressNote='<div class=\"gx-express-note\">You chose the quick route")
+    _qb = rec.find("'</div></div>';", _qa)
+    if _qa < 0 or _qb < 0 or rec[_qa:_qb].count('onclick="V4GX.toSafety()">Run the safety check</button>') != 1:
+        fail(name, '#39: the quick-route note must carry the approved Run the safety check button exactly once')
     for old in ('have not been checked against these molecules', 'These factors may identify important cautions',
                 'checked against any medications you take'):
         if old in src:
@@ -4301,6 +4306,260 @@ def check_aiqa04_f1(src, data):
         if re.search(r'display\s*:\s*(inline|contents|none)', body):
             fail(name, 'gx-express-actions must stay a block (found: %s{%s})' % (sel.strip(), body.strip()))
     note('AIQA-04-F1: quick-route buttons in their own block below the warning text')
+
+
+def check_h04c(src, data):
+    """H04c (owner 13 Nov 2026): the disabled "Continue with my selections" and "None of these apply" buttons use a
+    legible dashed-outline style. It is scoped to those two ids only, every other disabled .gx-cta keeps the 45% rule,
+    and nothing about when the buttons are enabled changes."""
+    name = 'H04c disabled safety-button style'
+    css = '\n'.join(re.findall(r'<style[^>]*>(.*?)</style>', src, re.S))
+    want = ('#gxOverlay #gxSfCont[disabled],#gxOverlay #gxSfNone[disabled]{opacity:1;background:transparent;'
+            'color:#6B6455;border:1px dashed #B5AA92;box-shadow:none;cursor:not-allowed}')
+    if css.count(want) != 1:
+        fail(name, 'the scoped disabled style is missing or altered (zero-match tripwire)')
+    if css.count('#gxOverlay #gxSfCont[disabled]{padding:15px}') != 1:
+        fail(name, 'disabled Continue must keep its height (padding 15px + 1px border)')
+    if css.count('#gxOverlay .gx-cta[disabled]{opacity:.45;cursor:not-allowed}') != 1:
+        fail(name, 'the general disabled .gx-cta rule must stay unchanged for other buttons')
+    rules = re.findall(r'([^{}]*)\{([^}]*)\}', re.sub(r'/\*.*?\*/', '', css, flags=re.S))
+    for sel, body in rules:
+        for part in sel.split(','):
+            part = part.strip()
+            if '[disabled]' in part or ':disabled' in part:
+                if 'gx-cta' in part and part != '#gxOverlay .gx-cta[disabled]':
+                    fail(name, 'unexpected disabled .gx-cta rule: %s' % part)
+                if ('gxSf' in part) and part not in ('#gxOverlay #gxSfCont[disabled]', '#gxOverlay #gxSfNone[disabled]'):
+                    fail(name, 'unexpected disabled safety-button rule: %s' % part)
+            if re.search(r'gxSf(Cont|None|Skip)', part) and '[disabled]' not in part:
+                fail(name, 'the safety buttons must not be styled outside their disabled state: %s' % part)
+    # behaviour untouched: native disabled attribute, same enable logic
+    for frag in ("""'<button class="gx-cta" id="gxSfCont" onclick="V4GX.safetyChoose(\\'answered\\')"'+(f.length?'':' disabled')+'>""",
+                 """'<button class="gx-cta ghost" id="gxSfNone" onclick="V4GX.safetyChoose(\\'none\\')"'+(f.length?' disabled':'')+'>""",
+                 "if(c)c.disabled=!n;if(z)z.disabled=!!n;"):
+        if src.count(frag) != 1:
+            fail(name, 'safety-button enable logic changed or missing (zero-match tripwire): %s' % frag[:60])
+    for fg, bg, label in (('#6B6455', '#F5F0E6', 'page'), ('#6B6455', '#FDFAF4', 'card')):
+        r = _wcag_ratio(fg, bg)
+        if r < 4.5:
+            fail(name, 'disabled label contrast on %s %.2f:1 is below 4.5:1' % (label, r))
+    note('H04c: disabled safety buttons dashed-outline, %.2f:1 on the page; other disabled buttons unchanged'
+         % _wcag_ratio('#6B6455', '#F5F0E6'))
+
+
+def check_h04b(src, data):
+    """H04b (owner 13 Nov 2026): the full-route skipped / partly completed safety-check disclosure sits immediately
+    beneath the "Safety cautions" heading, before the selected-situation cautions and the topic's own findings. It no
+    longer shares the quick-route note's slot, and the heading is shown whenever the disclosure is."""
+    name = 'H04b safety-disclosure placement'
+    try:
+        rec = js_literal(src, 'function scRec(){', '{')
+    except ValueError:
+        fail(name, 'scRec is missing (zero-match tripwire)')
+        return
+    if rec.count("sfDisc='<div class=\"gx-express-note gx-sf-disclosure\">'") != 1:
+        fail(name, 'the H04 disclosure must be built once, into its own variable sfDisc (zero-match tripwire)')
+    if 'gx-sf-disclosure' in rec.replace("sfDisc='<div class=\"gx-express-note gx-sf-disclosure\">'", ''):
+        fail(name, 'the H04 disclosure markup must not be built anywhere else')
+    if rec.count("var sfDisc='';") != 1:
+        fail(name, 'sfDisc must be declared (and reset) once per render')
+    if rec.count("var hdSafety=(sfDisc||safetyNote||condSafety)?'<div class=\"gx-sec-label gx-sl-safety\">Safety cautions</div>':'';") != 1:
+        fail(name, 'the Safety cautions heading must also be shown when the disclosure is the only safety item')
+    if rec.count("+hdSafety+sfDisc+safetyNote+condSafety+expressNote+hdMols+") != 1:
+        fail(name, 'the disclosure must come immediately after the Safety cautions heading, before the cautions and '
+                   'the findings; the quick-route note keeps its place (zero-match tripwire)')
+    if rec.count('sfDisc') != 4:
+        fail(name, 'sfDisc must be declared, assigned, tested by the heading and placed once each (found %d uses)' % rec.count('sfDisc'))
+
+
+def check_h04(src, data):
+    """H04 / AIQA #16 (owner implementation authorisation 13 Nov 2026; spec v0.2). The application must never interpret
+    missing safety information as confirmation that no safety conditions apply: three distinct answers; a skip (with or
+    without ticks) never completes the check and never clears ticks; every outcome is stated in the report; a check
+    reopened from the results returns there; New Session clears every safety field."""
+    name = 'H04 safety-check answers'
+    try:
+        scr = js_literal(src, 'function scSafety(){', '{')
+        rec = js_literal(src, 'function scRec(){', '{')
+        ch = js_literal(src, 'safetyChoose:function(kind){', '{')
+        pr = js_literal(src, 'printRec:function(returnOnly){', '{')
+    except ValueError:
+        fail(name, 'scSafety, scRec, safetyChoose or printRec is missing (zero-match tripwire)')
+        return
+    # 1. three actions, enabled correctly; old single-exit gone
+    for lit, label in [
+            ("'<button class=\"gx-cta\" id=\"gxSfCont\" onclick=\"V4GX.safetyChoose(\\'answered\\')\"'+(f.length?'':' disabled')+'>Continue with my selections →</button>'", 'Continue with my selections (disabled with no ticks)'),
+            ("'<button class=\"gx-cta ghost\" id=\"gxSfNone\" onclick=\"V4GX.safetyChoose(\\'none\\')\"'+(f.length?' disabled':'')+'>None of these apply</button>'", 'None of these apply (disabled with ticks)'),
+            ("'<button class=\"gx-cta ghost\" id=\"gxSfSkip\" onclick=\"V4GX.safetyChoose(\\'skip\\')\">Skip this safety check</button>'", 'Skip this safety check (always enabled)'),
+            ("Tap any that apply. If none apply, choose <b>None of these apply</b>. You can also skip this check; your results will then say that it was not completed.", 'hint text')]:
+        if scr.count(lit) != 1:
+            fail(name, 'the safety screen must carry the approved %s exactly once' % label)
+    if scr.count('<button') != 3:
+        fail(name, 'the safety screen must have exactly three action buttons (found %d)' % scr.count('<button'))
+    for old in ('None of these — skip', 'safetyNext', 'Tap any that apply — or skip'):
+        if old in src:
+            fail(name, 'retired single-exit wording or handler still present: %s' % old)
+    if src.count("function gxSfBtns(){var n=(st.safetyFlags||[]).length,c=el('gxSfCont'),z=el('gxSfNone');if(c)c.disabled=!n;if(z)z.disabled=!!n;}") != 1:
+        fail(name, 'gxSfBtns must disable Continue with no ticks and None with ticks')
+    if "if(btn)btn.classList.add('sel');}gxSfBtns();}," not in src:
+        fail(name, 'the tap handler must update the three buttons after every tap')
+    if src.count('#gxOverlay .gx-cta[disabled]{opacity:.45;cursor:not-allowed}') != 1:
+        fail(name, 'the disabled-button style must be defined once')
+    if src.count('body.no-flex-gap #gxOverlay .gx-sf-disclosure{margin-top:8px}') != 1:
+        fail(name, 'legacy Safari: the H04 disclosure must keep 8px from the block above it (no flex gap)')
+    # 2. the answers: re-checked, recorded apart, skip never completes and never clears ticks
+    for lit, label in [("if(kind==='answered'&&!f.length)return;", 'Continue refused with no ticks'),
+                       ("if(kind==='none'&&f.length)return;", 'None refused with ticks'),
+                       ("if(kind==='skip')kind=f.length?'partial':'skipped';", 'skip recorded as partial / skipped'),
+                       ("st.safetyStatus=kind;", 'status recorded'),
+                       ("st.safetyDone=(kind==='answered'||kind==='none');", 'only answered / none complete the check')]:
+        if ch.count(lit) != 1:
+            fail(name, 'safetyChoose: %s' % label)
+    for bad in ('safetyFlags=[]', '.length=0', 'splice(', 'safetyDone=true'):
+        if bad in ch:
+            fail(name, 'safetyChoose must not clear ticks or force completion (%s)' % bad)
+    if re.search(r'safetyDone\s*=\s*true', src):
+        fail(name, 'nothing may set safetyDone=true directly; only safetyChoose records a completed answer')
+    # 5. navigation
+    if "if(st.safetyReturn){st.safetyReturn=false;st._sfSnap=null;if(hist[hist.length-1]==='safety')hist.pop();scRec();chrome('rec');return;}" not in ch \
+            or ch.find('st.safetyReturn') > ch.find("go('meds',scMeds)"):
+        fail(name, 'a safety check reopened from the results must return to the results')
+    if "if(st.dj)return go('djMeds',scDJMeds);go('meds',scMeds);}" not in src:
+        fail(name, 'the initial sequence (and the Demo journey) must still continue to the medications step')
+    if src.count("toSafety:function(){var re=hist[hist.length-1]==='rec';st.safetyReturn=re;st._sfSnap=re?(st.safetyFlags||[]).slice():null;go('safety',scSafety);},") != 1:
+        fail(name, 'toSafety must mark only an entry from the results as a reopen')
+    if src.count("back:function(){if(st.safetyReturn&&hist[hist.length-1]==='safety')st.safetyFlags=(st._sfSnap||[]).slice();st.safetyReturn=false;st._sfSnap=null;") != 1:
+        fail(name, 'Back from a reopened safety check must leave the selections and status unchanged')
+    # 6. session reset
+    if "safetyFlags:[],safetyStatus:'unanswered',safetyReturn:false," not in src:
+        fail(name, 'start() must reset the safety status')
+    if src.count("clearSafety:function(){st.safetyStatus='unanswered';st.safetyFlags=[];st.safetyDone=false;st.safetyReturn=false;st._sfSnap=null;}") != 1 \
+            or 'try { if (window.V4GX && V4GX.clearSafety) V4GX.clearSafety(); } catch(e) {}' not in src:
+        fail(name, 'New Session must clear every safety field')
+    # 3. results disclosures
+    DA = ("'<strong>You skipped the safety check.</strong> It asks about situations such as pregnancy, breastfeeding, a heart "
+          "condition or a history of psychosis, and adds published cautions that apply to them. Because it was skipped, those "
+          "situations were not assessed and their cautions are not shown. The safety check does not change which molecules are "
+          "listed or how they are ranked.'")
+    DB = ("'<strong>You skipped the rest of the safety check.</strong> Cautions from this safety check are shown only "
+          "for the situations you selected. The remaining situations in the safety check were not assessed.'")
+    for lit, label in [(DA, 'disclosure A (skipped)'), (DB, 'disclosure B (partial)'),
+                       ("if(!st.expressed&&(st.safetyStatus==='skipped'||st.safetyStatus==='partial')){", 'disclosure condition'),
+                       ('<div class="gx-express-actions"><button class="gx-express-run" onclick="V4GX.toSafety()">Run the safety check</button></div></div>', 'disclosure button')]:
+        if rec.count(lit) != 1:
+            fail(name, 'Screen 8 must carry the approved %s exactly once' % label)
+    if 'var _needSafety=!st.safetyDone, _needMeds=!st.medsDone;' not in rec:
+        fail(name, 'the quick-route note must treat a skipped or partial safety check as still pending')
+    # 4. report statements (one builder serves the Full Report and Print)
+    ST = {
+        'answered': "if(_sst==='answered')_stmt='<b>Safety check:</b> you selected: '+_sfl.join('; ')+'. Any applicable cautions identified by this check are listed below. The absence of a caution does not establish that cannabis is safe for you.';",
+        'none': "else if(_sst==='none')_stmt='<b>Safety check:</b> you answered that none of the situations listed in the check apply to you. This records your answer to those questions only. It is not an assessment of your health, and it does not mean that cannabis carries no risk for you.';",
+        'skipped': "else if(_sst==='skipped')_stmt='<b>Safety check not completed:</b> you skipped the safety check (for example pregnancy, a heart condition, or a history of psychosis). Those situations were not assessed, so no cautions from the safety check are included.';",
+        'partial': "else if(_sst==='partial')_stmt='<b>Safety check partly completed:</b> you selected: '+_sfl.join('; ')+', then skipped the rest of the check. Cautions from this safety check are included only for the situations you selected. The remaining situations in the safety check were not assessed.';"}
+    for k, lit in ST.items():
+        if pr.count(lit) != 1:
+            fail(name, 'the report must carry the approved "%s" statement exactly once' % k)
+    # OWNER 21 DEC (D-1, C-6): the approved W5 and W6 statements each contain a NEGATED clearance phrase. The
+    # safeguard is kept and TIGHTENED rather than relaxed: both negations must be present verbatim, and only
+    # those two exact sentences are excused from the scan, so any affirmative clearance wording still fails.
+    NEG = ('The absence of a caution does not establish that cannabis is safe for you.',
+           'it does not mean that cannabis carries no risk for you.')
+    if ST['answered'].count(NEG[0]) != 1:
+        fail(name, 'the "answered" statement must carry the approved absence-of-caution sentence')
+    if ST['none'].count(NEG[1]) != 1:
+        fail(name, 'the "none" statement must carry the approved no-clearance sentence')
+    for bad in ('safe for you', 'no medical risk', 'no risks', 'cleared', 'is safe', 'you are safe', 'no safety concern', 'not at risk', 'no health risk'):
+        for k, lit in ST.items():
+            scrub = lit
+            for ng in NEG:
+                scrub = scrub.replace(ng, '')
+            # 'is safe' as a bare substring also matches inside 'this safety check'. Word boundaries make the
+            # scan accurate; it is not loosened — every affirmative clearance phrase still fails.
+            if re.search(r'\b%s\b' % re.escape(bad), scrub.lower()):
+                fail(name, 'the "%s" statement must not say "%s"' % (k, bad))
+    if "if(_stmt||_sfm.length||_cs||_pend.length){" not in pr \
+            or pr.find("(_stmt?'<p class=\"pt-print-p pt-sf-status\">'+_stmt+'</p>':'')") < 0 \
+            or pr.find("(_stmt?'<p class=\"pt-print-p pt-sf-status\">'+_stmt+'</p>':'')") - pr.find('<h3>Safety cautions</h3>') > 120:
+        fail(name, 'the report statement must lead the Safety cautions section, which must appear whenever a statement applies')
+    if "if(st.expressed&&!st.safetyDone&&_sst==='unanswered')_pend.push(" not in pr:
+        fail(name, 'the quick-route "Not checked" line must cover only a safety check that was never opened')
+    if "gxSafetyLabels()" not in pr or src.count("function gxSafetyLabels(){") != 1:
+        fail(name, 'the report must name the selected situations')
+    # ── OWNER 21 DEC: W9 labels, the three revised cautions, and the W1 privacy removal ─────────────────
+    LBL = {'preg': 'Pregnant', 'bf': 'Breastfeeding', 'ttc': 'Trying to conceive',
+           'resp': 'Respiratory condition', 'cardio': 'Heart or cardiovascular condition',
+           'psych': 'Personal or family history of psychosis, or a personal history of another serious mental-health condition',
+           'rx': 'Taking prescription or over-the-counter medications or supplements'}
+    try:
+        lbl = js_literal(src, 'function gxSafetyLabels(){', '{')
+        msg = js_literal(src, 'function gxSafetyMsgs(where){', '{')
+    except ValueError:
+        fail(name, 'gxSafetyLabels or gxSafetyMsgs is missing (zero-match tripwire)')
+        return
+    for k in ('preg', 'bf', 'ttc', 'resp', 'cardio', 'psych', 'rx'):
+        if lbl.count("%s:'%s'" % (k, LBL[k])) != 1:
+            fail(name, 'W9 label for %s must read "%s"' % (k, LBL[k]))
+    if scr.count(LBL['psych']) != 1 or scr.count(LBL['rx']) != 1:
+        fail(name, 'the safety-screen checkboxes must use the same broadened labels as the report (D-3, D-4)')
+    for old in ("'History of psychosis or a serious mental-health condition'", "'Taking prescription medication(s)'"):
+        if old in src:
+            fail(name, 'a retired W9 label is still present: %s' % old)
+    if 'stays private on your device' in scr:
+        fail(name, 'W1: the privacy claim must not appear on the safety screen while PRIVACY-01 is deferred')
+    # D-2: heading follows the selection; referral is no longer obstetric-only; substance preserved
+    if msg.count("var _rp=[];if(sf.indexOf('preg')>=0)_rp.push('Pregnancy');if(sf.indexOf('bf')>=0)_rp.push('breastfeeding');if(sf.indexOf('ttc')>=0)_rp.push('trying to conceive');") != 1:
+        fail(name, 'D-2: the reproductive caution heading must name the situation(s) actually selected')
+    if msg.count('Please talk with your healthcare provider before using any product.') != 1 \
+            or 'with your obstetric provider before using any product' in src:
+        fail(name, 'D-2: the reproductive referral must read "your healthcare provider"')
+    if msg.count('<b>including CBD-only products</b>') != 1 or msg.count('Choosing to avoid intoxicating THC does not remove this concern.') != 1:
+        fail(name, 'D-2: the substantive reproductive caution must be preserved')
+    # D-3: aligned heading; psychosis evidence not generalised
+    if msg.count('<b>Psychosis or serious mental-health history:</b>') != 1:
+        fail(name, 'D-3: the mental-health caution heading must match the broadened label')
+    if msg.count('That evidence concerns psychosis specifically; it is not established for other serious mental-health conditions') != 1:
+        fail(name, 'D-3: the psychosis evidence must not be generalised to every serious mental-health condition')
+    # D-4: prescription + OTC + supplements; what the check screens; no claim of full coverage
+    if msg.count('<b>Medications and supplements:</b> cannabis may interact with prescription medicines, over-the-counter medicines and supplements.') != 1:
+        fail(name, 'D-4: the medication caution must cover prescription, over-the-counter and supplements')
+    if msg.count('The medication check screens the entries it recognizes against The Periodic Table&rsquo;s available interaction records; it does not cover every product or every interaction') != 1:
+        fail(name, 'D-4: the medication caution must state what the check screens, without implying complete coverage')
+    for bad in ('<b>Prescription medications:</b>', '<b>Serious mental-health history:</b>',
+                '<b>Pregnancy / breastfeeding / trying to conceive:</b>'):
+        if bad in src:
+            fail(name, 'a retired caution heading is still present: %s' % bad)
+    if len([1 for k in ('preg', 'bf', 'ttc', 'resp', 'cardio', 'psych', 'rx') if ("sf.indexOf('%s')" % k) in msg]) != 7:
+        fail(name, 'all seven safety categories must still map to a caution')
+    # rev 2 (owner 21 Dec): the unsupported privacy assurance is gone everywhere, with no substitute;
+    # the FAQ referral matches D-2; the D-4 wording is American English.
+    if 'stays private on your device' in src:
+        fail(name, 'rev 2: the unsupported privacy assurance must not appear anywhere while PRIVACY-01 is deferred')
+    if src.count('It is educational and never blocks you') != 2:
+        fail(name, 'rev 2: both FAQ copies must describe the safety check without a privacy assurance')
+    if 'talk with your obstetric provider' in src:
+        fail(name, 'rev 2: the FAQ referral must not be obstetric-only (D-2)')
+    if src.count('advises avoiding cannabis; talk with your healthcare provider.') != 2:
+        fail(name, 'rev 2: both FAQ copies must refer to "your healthcare provider"')
+    if 'it recognises against' in src:
+        fail(name, 'rev 2: the D-4 wording must use American English ("recognizes")')
+    # rev 3 (owner 21 Dec): the FAQ's own psychosis and medication lines follow D-3 and D-4. Both FAQ
+    # copies carry identical text, so each sentence must appear exactly twice.
+    if src.count('<u>Personal or family history of psychosis, or a personal history of another serious mental-health condition</u>') != 2:
+        fail(name, 'rev 3: both FAQ copies must use the D-3 heading for the mental-health line')
+    if src.count('Particular caution is warranted in people with a personal or family history of psychosis.') != 2:
+        fail(name, 'rev 3: both FAQ copies must state the D-3 family-history distinction')
+    if src.count('Cannabis may also affect other mental-health conditions or the medicines used to treat them.') != 2:
+        fail(name, 'rev 3: the FAQ must not generalise the psychosis evidence to every mental-health condition')
+    if src.count('<u>Taking prescription or over-the-counter medications or supplements</u>') != 2:
+        fail(name, 'rev 3: both FAQ copies must use the D-4 heading for the medication line')
+    if src.count('medications or supplements</u> \u2014 cannabis may interact with prescription medicines, over-the-counter medicines and supplements. Use the medication step') != 2:
+        fail(name, 'rev 3: both FAQ copies must cover prescription, over-the-counter and supplements on the D-4 line')
+    if src.count('they screen the entries they recognize against The Periodic Table&rsquo;s available interaction records, and do not cover every product or every interaction.') != 2:
+        fail(name, 'rev 3: both FAQ copies must state the D-4 screening-coverage limitation')
+    for bad in ('<u>History of psychosis or a serious mental-health condition</u>', '<u>Prescription medications</u>'):
+        if bad in src:
+            fail(name, 'rev 3: a retired FAQ heading is still present: %s' % bad)
+    note('H04: three safety answers; skip/partial never complete; four report statements; reopen returns to results')
 
 
 def check_aiqa02(src, data):
@@ -4382,8 +4641,8 @@ def check_aiqa02(src, data):
     for k in ('preg', 'bf', 'ttc', 'resp', 'cardio', 'psych', 'rx'):
         if "indexOf('%s')" % k not in msgs:
             fail(name, 'gxSafetyMsgs has lost the "%s" answer' % k)
-    for phrase in ('Pregnancy / breastfeeding / trying to conceive:', 'Serious mental-health history:', 'Respiratory condition:',
-                   'Heart / cardiovascular condition:', 'Prescription medications:</b> cannabis can interact'):
+    for phrase in ("_rp.push('Pregnancy')", 'Psychosis or serious mental-health history:', 'Respiratory condition:',
+                   'Heart / cardiovascular condition:', 'Medications and supplements:</b> cannabis may interact'):
         if nc.count(phrase) != 1:
             fail(name, 'the caution "%s" must be defined once (found %d)' % (phrase, nc.count(phrase)))
     if 'buildConditionSafetyHTML(cond)' not in pr or '<h3>Safety cautions</h3>' not in pr:
@@ -4805,6 +5064,9 @@ def main():
     check_aiqa03r3_x2(src, data)
     check_aiqa04(src, data)
     check_aiqa04_f1(src, data)
+    check_h04(src, data)
+    check_h04b(src, data)
+    check_h04c(src, data)
     check_molecule_profile_terms(src, data)
     check_medication_identity(src, data)
     check_evidence_attribution(data)
