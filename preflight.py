@@ -26,6 +26,7 @@ this file is the project's memory of its own mistakes.
 import hashlib
 import html.entities
 import json
+import xml.etree.ElementTree as ET
 import os
 import re
 import subprocess
@@ -4785,6 +4786,163 @@ def check_report_saving(src, data):
     if len(FAILURES) == n0:
         note('report saving: Screen 8 Print / Save as PDF uses the one builder; PubMed links; build and date; no PDF library')
 
+def _cited_pmids(src):
+    """The exact id set the page turns into links — the same parse check_citations uses."""
+    out = set()
+    for field in re.findall(r'"?pmid"?\s*:\s*[\'"]([^\'"]*)[\'"]', src):
+        for tok in re.split(r'[,;]', field):
+            tok = tok.strip()
+            if re.fullmatch(r'\d{5,8}', tok):
+                out.add(tok)
+    return sorted(out)
+
+
+def _citing_records(src, pmid):
+    """Where this PMID is cited, named the way a pharmacist can act on: the citation's own title and
+    authors where the record carries them, otherwise a non-numeric label, otherwise the enclosing
+    data key. Read-only and best-effort; the line number is always given so nothing rests on the
+    heuristic. A value that is only digits is another PMID, never a record name - naming one would
+    send a reviewer to the wrong paper."""
+    hits, seen = [], set()
+    for m in re.finditer(r'\b' + re.escape(pmid) + r'\b', src):
+        line = src.count('\n', 0, m.start()) + 1
+        back, fwd = src[max(0, m.start() - 1400):m.start()], src[m.start():m.start() + 600]
+        rec = back[back.rfind('{') + 1:] + fwd[:fwd.find('}') if fwd.find('}') >= 0 else len(fwd)]
+        title = re.findall(r"title\s*:\s*'([^']{6,150})'", rec) or \
+                re.findall(r'"title"\s*:\s*"([^"]{6,150})"', rec)
+        who = re.findall(r"authors\s*:\s*'([^']{3,60})'", rec)
+        year = re.findall(r"year\s*:\s*'(\d{4})'", rec)
+        if title:
+            desc = '"%s"%s' % (title[0][:90], (' - %s %s' % (who[0], year[0] if year else '')).rstrip()
+                               if who else '')
+        else:
+            lab, best = None, -1
+            for pat in (r'"label"\s*:\s*"([^"]{3,90})"', r"label\s*:\s*'([^']{3,90})'",
+                        r"drugs\s*:\s*\[\s*'([^']{2,40})'", r'"id"\s*:\s*"([^"]{3,60})"',
+                        r"id\s*:\s*'([^']{3,60})'"):
+                for m2 in re.finditer(pat, back):
+                    val = m2.group(1).strip()
+                    if val.isdigit() or re.fullmatch(r'[\d,;\s]+', val):
+                        continue
+                    if m2.start() > best:
+                        best, lab = m2.start(), val
+            key = re.findall(r'\b([A-Za-z][A-Za-z0-9_]{1,18})\s*:\s*\[', back)
+            desc = lab or (('data key %s' % key[-1]) if key else 'location not resolved')
+        if desc in seen:
+            continue
+        seen.add(desc)
+        hits.append('%s (line %d)' % (desc, line))
+    return hits[:6]
+
+
+def check_retractions(src, data, online=False):
+    """AIQA #46 Phase 1 (owner 22 Dec 2026): screen every cited PMID for retractions, expressions of
+    concern and published corrections, each reported as its own category.
+
+    Report only. A finding is never an automatic failure and never changes data — it is routed to
+    pharmacist review. Incomplete coverage IS a failure: NCBI trouble must never look like a clean
+    screen. Phase 2 (blocking) and Phase 3 (periodic review record) are not implemented."""
+    name = 'evidence drift (#46 Phase 1)'
+    pmids = _cited_pmids(src)
+    if not pmids:
+        fail(name, 'no cited PMIDs were found — the screen cannot have run')
+        return
+    if not online:
+        note('evidence drift: retraction screen NOT RUN (needs --online); %d PMIDs are in scope'
+             % len(pmids))
+        return
+
+    RETRACTED, CONCERN, CORRECTED = {}, {}, {}
+    seen = set()
+    BATCH = 100
+    for i in range(0, len(pmids), BATCH):
+        batch = pmids[i:i + BATCH]
+        url = ('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi'
+               '?db=pubmed&retmode=xml&id=' + ','.join(batch))
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r:
+                root = ET.parse(r).getroot()
+        except Exception as exc:
+            fail(name, 'NCBI retraction screen INCOMPLETE after %d of %d PMIDs (%s) — no clean '
+                       'result is reported from a partial screen'
+                 % (len(seen), len(pmids), exc))
+            return
+        # NCBI returns Bookshelf records (LactMed, StatPearls) as PubmedBookArticle, not
+        # PubmedArticle. Matching only the latter left 2 of 1021 unaccounted on the first run; the
+        # coverage check below caught it rather than reporting a clean screen.
+        for art in root.findall('.//PubmedArticle') + root.findall('.//PubmedBookArticle'):
+            pmid = (art.findtext('.//MedlineCitation/PMID')
+                    or art.findtext('.//BookDocument/PMID') or '').strip()
+            if not pmid:
+                continue
+            seen.add(pmid)
+            pts = set(e.text or '' for e in art.findall('.//PublicationTypeList/PublicationType'))
+            refs = set(e.get('RefType') or '' for e in
+                       art.findall('.//CommentsCorrectionsList/CommentsCorrections'))
+            if 'Retracted Publication' in pts or 'RetractionIn' in refs:
+                RETRACTED[pmid] = sorted(pts | refs)
+            if 'ExpressionOfConcernIn' in refs or 'Expression of Concern' in pts:
+                CONCERN[pmid] = sorted(pts | refs)
+            if 'ErratumIn' in refs or 'Published Erratum' in pts:
+                CORRECTED[pmid] = sorted(pts | refs)
+
+    unaccounted = [p for p in pmids if p not in seen]
+    if unaccounted:
+        fail(name, 'retraction screen INCOMPLETE: %d of %d PMIDs returned no record from NCBI (%s) '
+                   '— no clean result is reported from a partial screen'
+             % (len(unaccounted), len(pmids), unaccounted[:12]))
+        return
+
+    note('evidence drift: retraction screen covered all %d cited PMIDs at NCBI' % len(pmids))
+    for label, found in (('RETRACTED', RETRACTED),
+                         ('EXPRESSION OF CONCERN', CONCERN),
+                         ('PUBLISHED CORRECTION / ERRATUM', CORRECTED)):
+        if not found:
+            note('evidence drift: %s - none found' % label)
+            continue
+        note('evidence drift: %s - %d PMID(s) FOR PHARMACIST REVIEW: %s'
+             % (label, len(found), ', '.join(sorted(found))))
+        for pmid in sorted(found):
+            note('    PMID %s [%s] cited by: %s'
+                 % (pmid, '; '.join(found[pmid])[:120],
+                    '; '.join(_citing_records(src, pmid)) or 'location not resolved'))
+    note('evidence drift: report only - no citation, evidence grade, score, ranking or '
+         'recommendation was changed by this screen')
+
+
+def check_faq39(src, data):
+    """AIQA #39 residual (owner 22 Dec 2026): the Help/FAQ must not claim that every Guided Match
+    question "tailors results". Verified against the deployed code: currentRec() calls
+    recForConditions(currentCondIds(), st.ceiling, secondCondIds()) and takes no other input, so only
+    the health topic, secondary concerns and the THC preference reach molecule selection and ranking.
+    The safety check and the medication step must be described as doing neither. Both FAQ copies carry
+    identical text, so each sentence must appear exactly twice."""
+    name = 'AIQA-39 Help/FAQ matching description'
+    if 'optional questions to tailor results' in src:
+        fail(name, 'the retired "tailor results" sentence is still present')
+    for phrase, why in (
+            ('can change which molecules are listed and how they are ranked',
+             'the FAQ must name the answers that can change the molecule list'),
+            ('do not change the molecule list</strong> \u2014 they shape the product formats',
+             'the FAQ must say which answers do not change the molecule list'),
+            ('The <strong>quick safety check</strong> adds cautions to your results; it does not change '
+             'which molecules are listed or how they are ranked.',
+             'the FAQ must state that the safety check adds cautions without changing the list'),
+            ('screens the entries it recognizes against The Periodic Table&rsquo;s available interaction '
+             'records; those records do not cover every product or every interaction',
+             'the FAQ must keep the medication-screening coverage limitation'),
+            ('and the step does not change the molecule list either.',
+             'the FAQ must state that the medication step does not change the molecule list')):
+        if src.count(phrase) != 2:
+            fail(name, '%s (found %d of 2)' % (why, src.count(phrase)))
+    for bad in ('a quick safety check, and any medications',
+                'optional questions to tailor results'):
+        if bad in src:
+            fail(name, 'retired FAQ wording is still present: %s' % bad)
+    note('AIQA-39: the Help/FAQ separates the answers that can change the molecule list from the '
+         'safety check and the medication step, in both copies')
+
+
 def check_molecule_profile_terms(src, data):
     """SCI-05 (guard 48): combination labels describe composition, never a demonstrated interaction.
 
@@ -5067,6 +5225,8 @@ def main():
     check_h04(src, data)
     check_h04b(src, data)
     check_h04c(src, data)
+    check_faq39(src, data)
+    check_retractions(src, data, online)
     check_molecule_profile_terms(src, data)
     check_medication_identity(src, data)
     check_evidence_attribution(data)
