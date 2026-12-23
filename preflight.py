@@ -41,6 +41,9 @@ JSC = ('/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/'
 
 FAILURES = []
 NOTES = []
+# AIQA #46 Phase 2: set only when the online retraction gate completed with full NCBI
+# coverage. An offline run must never be mistakable for a screened one.
+GATE_RAN = []
 
 
 # ── projections of the source ──────────────────────────────────────────────────
@@ -4982,20 +4985,24 @@ def check_citation_metadata_online(src, data, online=False):
 
 
 def check_retractions(src, data, online=False):
-    """AIQA #46 Phase 1 (owner 22 Dec 2026): screen every cited PMID for retractions, expressions of
-    concern and published corrections, each reported as its own category.
+    """AIQA #46 Phase 2 (owner 22 Dec 2026) — BLOCKING. Screen every cited PMID for retractions,
+    expressions of concern and published corrections, each its own category.
 
-    Report only. A finding is never an automatic failure and never changes data — it is routed to
-    pharmacist review. Incomplete coverage IS a failure: NCBI trouble must never look like a clean
-    screen. Phase 2 (blocking) and Phase 3 (periodic review record) are not implemented."""
+    A confirmed RETRACTION or EXPRESSION OF CONCERN fails the build: there is no override, by
+    decision. PUBLISHED CORRECTIONS stay report-only pending pharmacist review. Incomplete or
+    unavailable coverage fails: NCBI trouble must never look like a clean screen, and no clean
+    result is reported from a partial screen. Offline the gate does not run and cannot authorize a
+    deployment. Phase 3 (periodic review record) is not implemented.
+
+    Findings never change data — this check only reads."""
     name = 'evidence drift (#46 Phase 1)'
     pmids = _cited_pmids(src)
     if not pmids:
         fail(name, 'no cited PMIDs were found — the screen cannot have run')
         return
     if not online:
-        note('evidence drift: retraction screen NOT RUN (needs --online); %d PMIDs are in scope'
-             % len(pmids))
+        note('evidence drift: RELEASE GATE NOT RUN — retraction screening requires --online; '
+             '%d PMIDs are in scope. This run cannot authorize a deployment.' % len(pmids))
         return
 
     RETRACTED, CONCERN, CORRECTED = {}, {}, {}
@@ -5039,18 +5046,33 @@ def check_retractions(src, data, online=False):
              % (len(unaccounted), len(pmids), unaccounted[:12]))
         return
 
+    # Coverage is complete, so the online gate has genuinely run over every cited PMID.
+    GATE_RAN.append(True)
     note('evidence drift: retraction screen covered all %d cited PMIDs at NCBI' % len(pmids))
+
+    # BLOCKING categories. Each finding names the PMID, its signals and the V2 records citing it,
+    # so a reviewer goes straight to the affected evidence.
     for label, found in (('RETRACTED', RETRACTED),
-                         ('EXPRESSION OF CONCERN', CONCERN),
-                         ('PUBLISHED CORRECTION / ERRATUM', CORRECTED)):
+                         ('EXPRESSION OF CONCERN', CONCERN)):
         if not found:
             note('evidence drift: %s - none found' % label)
             continue
-        note('evidence drift: %s - %d PMID(s) FOR PHARMACIST REVIEW: %s'
-             % (label, len(found), ', '.join(sorted(found))))
         for pmid in sorted(found):
+            fail(name, '%s: PMID %s [%s] — cited by: %s. Release is blocked until this citation is '
+                       'addressed; there is no override.'
+                 % (label, pmid, '; '.join(found[pmid])[:120],
+                    '; '.join(_citing_records(src, pmid)) or 'location not resolved'))
+
+    # REPORT-ONLY. Published corrections are routed to pharmacist review and never block.
+    if not CORRECTED:
+        note('evidence drift: PUBLISHED CORRECTION / ERRATUM - none found')
+    else:
+        note('evidence drift: PUBLISHED CORRECTION / ERRATUM - %d PMID(s) FOR PHARMACIST REVIEW '
+             '(report-only, does not block): %s'
+             % (len(CORRECTED), ', '.join(sorted(CORRECTED))))
+        for pmid in sorted(CORRECTED):
             note('    PMID %s [%s] cited by: %s'
-                 % (pmid, '; '.join(found[pmid])[:120],
+                 % (pmid, '; '.join(CORRECTED[pmid])[:120],
                     '; '.join(_citing_records(src, pmid)) or 'location not resolved'))
     note('evidence drift: report only - no citation, evidence grade, score, ranking or '
          'recommendation was changed by this screen')
@@ -5387,7 +5409,12 @@ def main():
         for check, msg in FAILURES:
             print('  ✗ [%s] %s' % (check.ljust(width), msg))
         return 1
-    print('\nAll preflight checks passed — safe to deploy.')
+    if GATE_RAN:
+        print('\nAll preflight checks passed, including the online release gate. '
+              'Awaiting deployment authorization.')
+    else:
+        print('\nAll offline preflight checks passed — online release gate NOT run. '
+              'Deployment not authorized.')
     return 0
 
 
