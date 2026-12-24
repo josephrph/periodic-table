@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><meta name="v2-build" content="2026.12.22-2"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><meta name="v2-build" content="2026.12.23-1"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Periodic Table &middot; Acannability&rsquo;s Cannabis Periodic Table of Molecules&trade;</title>
 <style>
 :root {
@@ -2579,7 +2579,7 @@ body.is-mobile-view .panel.panel-condensed .panel-sym{font-size:1.05rem}
       <div style="font-family:Georgia,serif;font-size:.95rem;color:var(--accent);letter-spacing:.06em">Acannability<sup style="font-size:.5rem;font-family:system-ui,sans-serif">™</sup> © 2026</div>
       <div style="font-size:.58rem;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-top:2px">Acannability&rsquo;s Cannabis Periodic Table of Molecules&trade;</div>
       <!-- RELEASE-01 (owner-approved 2026-10-26): unique identifier of each approved release; see V4 Build/Release_Records. Guard 47. -->
-      <div id="buildId" style="font-size:.55rem;letter-spacing:.04em;color:var(--mute);margin-top:6px;opacity:.8">Build 2026.12.22-2</div>
+      <div id="buildId" style="font-size:.55rem;letter-spacing:.04em;color:var(--mute);margin-top:6px;opacity:.8">Build 2026.12.23-1</div>
     </div>
     <div style="flex:1;min-width:280px;max-width:700px;font-size:.62rem;color:var(--mute);line-height:1.6">
       <strong style="color:var(--dim);font-size:.62rem;letter-spacing:.06em;text-transform:uppercase">Disclaimer</strong><br>
@@ -2813,7 +2813,9 @@ body.no-flex-gap #gxOverlay .gx-sf-disclosure{margin-top:8px}
 #gxOverlay .gx-prod .mols{margin-top:5px;display:flex;gap:5px;flex-wrap:wrap}
 #gxOverlay .gx-prod .mols span{font-size:.64rem;background:var(--surface2,#eef3ee);border:1px solid var(--border,#ccc);padding:1px 7px;border-radius:999px;color:var(--dim,#777)}
 #gxOverlay .gx-fit{text-align:center;flex:0 0 auto}
-#gxOverlay .gx-fit .pct{font-size:1.4rem;font-weight:800;color:var(--accent,#2E7D57);line-height:1}
+#gxOverlay .gx-fit .pct{font-size:1.05rem;font-weight:800;color:var(--accent,#2E7D57);line-height:1;white-space:nowrap}
+#gxOverlay .gx-pmnote{font-size:.68rem;line-height:1.45;color:var(--dim,#777);background:var(--surface2,#eef3ee);border:1px solid var(--border,#ccc);border-radius:8px;padding:8px 10px;margin:8px 0 4px}
+#gxOverlay .gx-pmnote b{color:var(--text,#222)}
 #gxOverlay .gx-fit .lbl{font-size:.6rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim,#777);margin-top:3px}
 #gxOverlay .gx-badge{display:inline-block;font-size:.6rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;padding:2px 7px;border-radius:999px;margin-top:4px}
 #gxOverlay .gx-badge.strong{background:var(--accent,#2E7D57);color:#fff}
@@ -15364,14 +15366,15 @@ var ROUTE_KEYS=['inhalation_vapor','inhalation_smoked','oral','sublingual','topi
     var recIds=rec.molecules.map(function(m){return m.molId;});var html='';
     var badge=demoMode()?'<div class="gx-posline"><span class="dot"></span>Demo-POS · simulated inventory</div>':'';
     if(!top.length){html='<div class="gx-empty"><div style="font-size:2rem">🤝</div><b>Nothing on the shelf is a strong match right now.</b><br>A Product Specialist can help you find an alternative.</div>';}
-    else{html='<p class="gx-summary">Best matches, ranked by fit</p>'+top.map(function(p){
+    else{html='<p class="gx-summary">Products ranked by profile match</p>'+top.map(function(p){
       var mols=Object.keys(p.profile).sort(function(a,b){return p.profile[b]-p.profile[a];}).slice(0,4).map(function(m){return '<span>'+(G().names[m]||m)+'</span>';}).join('');
       var matched=recIds.filter(function(id){return p.profile[id]!=null;});
       var why=matched.length?'<div class="gx-why">✓ Contains '+matched.length+' of '+recIds.length+' research-linked molecules — '+matched.map(function(id){return G().names[id]||id;}).join(', ')+'</div>':'';
       return '<div class="gx-prod"><div class="sw">'+p.icon+'</div><div class="info"><b>'+p.name+'</b>'+
         '<div class="meta">'+(p.brand?esc(p.brand)+' · ':'')+cap(p.type)+(p.stype?' · '+esc(p.stype):'')+' · $'+p.price+' · '+p.count+' in stock</div><div class="mols">'+mols+'</div>'+why+
-        '<span class="gx-badge '+p.label+'">'+p.label+' match</span></div>'+
-        '<div class="gx-fit"><div class="pct">'+p.fit+'%</div><div class="lbl">fit</div></div></div>';}).join('')+
+        '</div>'+
+        '<div class="gx-fit"><div class="pct">'+p.fit+' / 100</div><div class="lbl">profile match</div></div></div>';}).join('')+
+      '<div class="gx-pmnote"><b>Product Profile Match</b> — Reflects molecular composition, THC preferences, safety-related adjustments, product form and label completeness. Does not measure clinical effectiveness, evidence strength or likelihood of benefit.</div>'+
       '<div class="gx-filtered">'+res.excluded.length+' others filtered out (out of stock, or stronger in THC than you wanted).</div>';}
     stage('<h2 class="gx-q">Best matches in stock</h2>'+badge+html+
       (top.length?'<button class="gx-cta" onclick="V4GX.handoff()">🛒 Send to Product Specialist (Budtender)</button>':'')+
@@ -15395,8 +15398,8 @@ var ROUTE_KEYS=['inhalation_vapor','inhalation_smoked','oral','sublingual','topi
     var demo=demoMode();
     stage('<h2 class="gx-q">Ready for the Product Specialist (Budtender)</h2>'+
       '<div class="gx-handoff"><div class="gx-hpick"><div class="sw">'+p.icon+'</div><div><b>'+p.name+'</b>'+
-        '<div class="meta">'+cap(p.type)+' · $'+p.price+' · '+p.fit+'% fit</div></div></div>'+
-        '<div class="gx-checks"><span>✓ Your goal</span><span>✓ The science</span><span>✓ In stock ('+p.count+')</span></div>'+
+        '<div class="meta">'+cap(p.type)+' · $'+p.price+' · Profile match '+p.fit+' / 100</div></div></div>'+
+        '<div class="gx-checks"><span>✓ Your goal</span><span>✓ In stock ('+p.count+')</span></div>'+
         (demo?'<div class="gx-sent"><span class="dot"></span>Sent to POS terminal · added to cart <em>(demonstration)</em></div>'
              :'<div class="gx-hnote">Show this to your Product Specialist to add it to your order.</div>')+'</div>'+
       '<button class="gx-cta ghost" onclick="V4GX.drugCheck()">💊 Check against your medications first</button>'+
@@ -15761,7 +15764,6 @@ var ROUTE_KEYS=['inhalation_vapor','inhalation_smoked','oral','sublingual','topi
       var why=matched.length?'<div class="gx-why">✓ Contains '+matched.length+' of '+recIds.length+' research-linked molecules — '+matched.map(function(id){return G().names[id]||id;}).join(', ')+'</div>':'';
       return '<div class="gx-prod"><div class="sw">'+p.icon+'</div><div class="info"><b>'+esc(p.name)+'</b>'+
         '<div class="meta">'+(p.brand?esc(p.brand)+' · ':'')+cap(p.type)+(p.stype?' · '+esc(p.stype):'')+' · $'+p.price+' · '+p.count+' in stock</div><div class="mols">'+mols+'</div>'+why+
-        '<span class="gx-badge '+p.label+'">'+p.label+' match</span>'+
         // GX-07: when the customer asked to avoid intoxicating THC, say plainly that this product
         // carries none of the three. Deliberately NOT "THC-free": the rule covers Δ9, Δ8 and THCP,
         // not THCA or THCV, and an absolute claim would be broader than what GX-06 actually checks.
@@ -15769,7 +15771,8 @@ var ROUTE_KEYS=['inhalation_vapor','inhalation_smoked','oral','sublingual','topi
         ((st.ceiling==='none'&&!(p.profile.THC9>0||p.profile.THC8>0||p.profile.THCP>0))
           ? '<span class="gx-badge" style="background:#e9f6ec;color:#1d6b38;border:1px solid #bfe0c8">No Δ9 · Δ8 · THCP</span>' : '')+
         '<button class="dj-select" onclick="V4GX.djSelect(\''+esc(p.sku)+'\')">Select this product →</button></div>'+
-        '<div class="gx-fit"><div class="pct">'+p.fit+'%</div><div class="lbl">fit</div></div></div>';}).join('')+
+        '<div class="gx-fit"><div class="pct">'+p.fit+' / 100</div><div class="lbl">profile match</div></div></div>';}).join('')+
+      '<div class="gx-pmnote"><b>Product Profile Match</b> — Reflects molecular composition, THC preferences, safety-related adjustments, product form and label completeness. Does not measure clinical effectiveness, evidence strength or likelihood of benefit.</div>'+
       '<div class="gx-filtered">'+res.excluded.length+' others filtered out (out of stock, or off-profile).</div>';}
     stage(djStepBar(5)+'<h2 class="gx-q">Best matches in stock</h2><div class="gx-posline"><span class="dot"></span>Demo-POS · simulated inventory</div>'+
       '<div class="gx-cap" style="margin:-2px 0 10px">Live POS integration — simulated. In development: in a licensed dispensary, The Periodic Table is designed to connect with POS / seed-to-sale inventory to help match research-linked molecules with compatible in-stock products.</div>'+html+
@@ -15813,7 +15816,7 @@ var ROUTE_KEYS=['inhalation_vapor','inhalation_smoked','oral','sublingual','topi
   function scDJDone(){var p=st.djProduct||G().match(djActiveRec()).shown[0];if(!p){scDJProducts();return;}
     stage(djStepBar(6)+'<h2 class="gx-q">Product selected</h2>'+
       '<div class="gx-handoff"><div class="gx-hpick"><div class="sw">'+p.icon+'</div><div><b>'+esc(p.name)+'</b>'+
-        '<div class="meta">'+cap(p.type)+' · $'+p.price+' · '+p.fit+'% fit</div></div></div>'+
+        '<div class="meta">'+cap(p.type)+' · $'+p.price+' · Profile match '+p.fit+' / 100</div></div></div>'+
         '<div class="gx-checks"><span>✓ Profile match</span><span>✓ Medications reviewed</span><span>✓ In stock ('+p.count+')</span></div>'+
         '<div class="gx-sent"><span class="dot"></span>Simulated hand-off to POS · demonstration only</div></div>'+
       coaCard(p)+

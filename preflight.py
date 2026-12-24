@@ -4984,6 +4984,64 @@ def check_citation_metadata_online(src, data, online=False):
          % (len(recs), len(pmids), len([p for p in exc if p in pmids])))
 
 
+def check_profile_match_terms(src, data):
+    """AIQA #30 (owner 23 Dec 2026): the match score is labelled as composition, not as
+    effectiveness or probability — and the scoring behind it is unchanged.
+
+    Two halves. The wording half pins the approved terminology and the absence of the old. The
+    arithmetic half pins the formula, its constants and its thresholds, so a future relabel cannot
+    quietly move a number while renaming it."""
+    name = 'profile match wording (#30)'
+
+    # ── the scoring must be IDENTICAL to the approved baseline ────────────────
+    FORMULA = ("var fit=Math.round(Math.min(100*base*g*ff,complete?100:CFG.BASIC_CAP));")
+    if FORMULA not in src:
+        fail(name, 'the match formula has changed — #30 is a relabel and must not touch arithmetic')
+    CFG = ("var CFG={CONTAINS_BASE:0.70,DOM_WEIGHT:0.30,FLOOR:50,BASIC_CAP:85,FORMAT_BONUS:1.05,"
+           "THC_LOW_FRAC:0.20,THC_MOD_FRAC:0.50};")
+    if CFG not in src:
+        fail(name, 'the match constants have changed — not authorized by #30')
+    THRESH = "var label=fit>=80?'strong':(fit>=65?'good':'basic');"
+    if THRESH not in src:
+        fail(name, 'the strong/good/basic thresholds changed or were deleted; #30 removed the badge '
+                   'from VIEW only, the computation stays')
+
+    # ── the old wording must be gone ──────────────────────────────────────────
+    for bad, why in (("% fit", 'percentage framing invites a probability reading'),
+                     ("ranked by fit", 'superseded summary wording'),
+                     ("The science", 'removed: implied the score measured evidence'),
+                     ("+p.label+' match", 'the strong/good/basic badge is no longer displayed')):
+        if bad in src:
+            fail(name, 'old wording still present: %r (%s)' % (bad, why))
+
+    # ── the approved wording must be present, exactly ─────────────────────────
+    NOTE = ('Reflects molecular composition, THC preferences, safety-related adjustments, product '
+            'form and label completeness. Does not measure clinical effectiveness, evidence '
+            'strength or likelihood of benefit.')
+    n_note = src.count(NOTE)
+    if n_note != 2:
+        fail(name, 'the approved explanatory wording appears %d time(s), expected 2 (both product '
+                   'screens)' % n_note)
+    if src.count('<b>Product Profile Match</b>') != 2:
+        fail(name, 'the "Product Profile Match" heading must appear on both product screens')
+    if src.count('Products ranked by profile match') != 1:
+        fail(name, 'the ranking line must read "Products ranked by profile match"')
+
+    # four numeric displays, all as X / 100
+    n_cell = src.count('<div class="lbl">profile match</div>')
+    n_meta = src.count("' · Profile match '+p.fit+' / 100")
+    if n_cell != 2 or n_meta != 2:
+        fail(name, 'expected 2 score cells and 2 hand-off lines as "X / 100"; found %d and %d'
+             % (n_cell, n_meta))
+
+    # ── the GX-07 safety badge is NOT a grading badge and must survive ────────
+    if 'No Δ9 · Δ8 · THCP' not in src:
+        fail(name, 'the GX-07 no-intoxicating-THC safety badge was removed; '
+                   '#30 removes grading badges only')
+
+    note('#30: profile-match wording approved; formula, constants and thresholds unchanged')
+
+
 def check_retractions(src, data, online=False):
     """AIQA #46 Phase 2 (owner 22 Dec 2026) — BLOCKING. Screen every cited PMID for retractions,
     expressions of concern and published corrections, each its own category.
@@ -5394,6 +5452,7 @@ def main():
     check_h04b(src, data)
     check_h04c(src, data)
     check_faq39(src, data)
+    check_profile_match_terms(src, data)
     check_retractions(src, data, online)
     check_citation_metadata_online(src, data, online)
     check_molecule_profile_terms(src, data)
